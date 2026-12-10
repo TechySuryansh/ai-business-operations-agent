@@ -36,6 +36,24 @@ export const tools = Object.entries(definitions).map(([name, definition]) => {
   return { name, description: definition.description, parameters };
 });
 
+// Only build regex alternatives from letters and digits. Keep short words
+// and numeric identifiers literal so similar codes remain distinguishable.
+function spellingPattern(query: string) {
+  const words = query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  if (!words.length || words.length > 8) return undefined;
+  return words.map((word) => {
+    if (word.length < 4 || word.length > 24 || /\p{N}/u.test(word)) return word;
+    const forms = [word, word + '[[:alpha:]]'];
+    for (let i = 0; i < word.length; i++) {
+      const head = word.slice(0, i);
+      const tail = word.slice(i + 1);
+      forms.push(head + tail, head + '[[:alpha:]]' + tail, head + '[[:alpha:]]' + word.slice(i));
+      if (tail) forms.push(head + tail[0] + word[i] + tail.slice(1));
+    }
+    return '(' + forms.join('|') + ')';
+  }).join('[^[:alnum:]]*');
+}
+
 export function companyTools(scope: Scope, reportingDays: number) {
   // The request authenticates this scope. Neither the prompt nor the model can supply it.
   const { companyId, userId } = scope;
@@ -59,6 +77,18 @@ export function companyTools(scope: Scope, reportingDays: number) {
         if (!access) throw new ApiError(403, 'You do not have access to this company.');
         const { timeZone, currency } = access.company;
         const asOf = today(timeZone);
+
+        async function suggestNames(query: string, entity: 'product' | 'customer') {
+          const pattern = spellingPattern(query);
+          if (!pattern) return {};
+          const table = entity === 'product' ? Prisma.sql`erp."Product"` : Prisma.sql`erp."Customer"`;
+          const active = entity === 'product' ? Prisma.sql`AND NOT archived` : Prisma.empty;
+          const sku = entity === 'product' ? Prisma.sql`OR sku ~* ${'\\m' + pattern + '\\M'}` : Prisma.empty;
+          const rows = await tx.$queryRaw<{name: string}[]>`
+            SELECT DISTINCT name FROM ${table} WHERE "companyId" = ${companyId}::uuid ${active}
+            AND (name ~* ${'\\m' + pattern + '\\M'} ${sku}) ORDER BY name LIMIT 5`;
+          return rows.length ? { possibleNames: rows.map((row) => row.name) } : {};
+        }
 
         if (name === 'getSalesSummary') {
           const { days = reportingDays } = definitions.getSalesSummary.schema.parse(args);
@@ -101,7 +131,7 @@ export function companyTools(scope: Scope, reportingDays: number) {
               SELECT id, number, customer, due, amount::text, paid::text, outstanding::text, status
               FROM filtered ORDER BY due, id LIMIT 20
             ) r), '[]'::jsonb) AS records FROM filtered`;
-          return { ...found, asOf, currency, truncated: found.count > found.records.length };
+          return { ...found, ...(found.count ? {} : await suggestNames(query, 'customer')), asOf, currency, truncated: found.count > found.records.length };
         }
 
         if (name === 'getTopCustomers') {
@@ -113,7 +143,7 @@ export function companyTools(scope: Scope, reportingDays: number) {
             WHERE c."companyId" = ${companyId}::uuid AND strpos(lower(c.name), lower(${query})) > 0
             GROUP BY c.id, c.name ORDER BY coalesce(sum(o.total), 0) DESC, c.id LIMIT 21`;
           const rows = records as unknown[];
-          return { records: rows.slice(0, 20), currency, truncated: rows.length > 20 };
+          return { ...(rows.length ? {} : await suggestNames(query, 'customer')), records: rows.slice(0, 20), currency, truncated: rows.length > 20 };
         }
 
         const { query = '', lowStockOnly = false } = definitions.findProducts.schema.parse(args);
@@ -126,7 +156,7 @@ export function companyTools(scope: Scope, reportingDays: number) {
         ) SELECT count(*)::int AS count,
           coalesce((SELECT jsonb_agg(r) FROM (SELECT * FROM matches ORDER BY name, id LIMIT 20) r), '[]'::jsonb) AS records
         FROM matches`;
-        return { ...found, currency, truncated: found.count > found.records.length };
+        return { ...found, ...(found.count ? {} : await suggestNames(query, 'product')), currency, truncated: found.count > found.records.length };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );

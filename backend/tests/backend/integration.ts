@@ -152,6 +152,10 @@ async function main() {
     );
     const missing = await lookup('findProducts', JSON.stringify({ query: 'missing sku' }));
     assert.ok(missing && 'records' in missing && missing.records?.length === 0);
+    for (const spelling of ['Widgte', 'WIDGT', 'widgget']) {
+      const result = await lookup('findProducts', JSON.stringify({ query: spelling }));
+      assert.deepEqual(result && 'possibleNames' in result && result.possibleNames, ['Widget']);
+    }
     const productResult = await lookup('findProducts', JSON.stringify({ query: product.id }));
     assert.ok(productResult && 'records' in productResult && productResult.records?.length === 1);
     assert.deepEqual(await lookup('findInvoices', '{"companyId":"foreign"}'), {

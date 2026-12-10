@@ -116,6 +116,10 @@ function WorkspaceContent() {
   const [snoozed, setSnoozed] = useState<Record<string, number>>(liveState?.snoozed ?? {});
   const [clock, setClock] = useState(0);
   const [active, setActive] = useState<Module>('Overview');
+  const [assistantVisited, setAssistantVisited] = useState(false);
+  useEffect(() => {
+    if (active === 'AI Assistant') setAssistantVisited(true);
+  }, [active]);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [days, setDays] = useState(14);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -563,15 +567,17 @@ function WorkspaceContent() {
               />
             )}
             {active === 'Analytics' && <Analytics days={days} notify={notify} />}
-            {active === 'AI Assistant' && (
-              <Assistant
-                key={resetKey}
-                days={days}
-                initialPrompt={initialPrompt}
-                clearPrompt={() => setInitialPrompt('')}
-                navigate={navigate}
-                notify={notify}
-              />
+            {(assistantVisited || active === 'AI Assistant') && (
+              <div hidden={active !== 'AI Assistant'}>
+                <Assistant
+                  key={resetKey}
+                  days={days}
+                  initialPrompt={initialPrompt}
+                  clearPrompt={() => setInitialPrompt('')}
+                  navigate={navigate}
+                  notify={notify}
+                />
+              </div>
             )}
             {(['Customers', 'Sales', 'Inventory', 'Finance'] as Module[]).includes(active) && (
               <Records

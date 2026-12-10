@@ -96,3 +96,9 @@ test('persisted business data rejects invalid quantities, statuses and customer 
     false,
   );
 });
+
+test('demo assistant recognizes mixed case, transpositions and missing letters', () => {
+  assert.equal(answer('show my PrOdCuTs').module, 'Inventory');
+  assert.equal(answer('overdu invoces').module, 'Finance');
+  assert.equal(answer('list CUSTMERS').module, 'Customers');
+});

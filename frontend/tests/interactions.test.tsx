@@ -265,6 +265,21 @@ test('workflow drafts support editing and rejection with a required reason', () 
   assert.ok(screen.getByText(/Draft rejected$/));
 });
 
+test('returning from Inventory keeps the conversation and unfinished follow-up', async () => {
+  window.location.hash = '#ai-assistant';
+  render(<Workspace />);
+  fireEvent.click(await screen.findByRole('button', { name: 'How is my business doing?' }));
+  const input = screen.getByRole('textbox', { name: 'Ask a business question' });
+  fireEvent.change(input, { target: { value: 'Which product should I reorder?' } });
+  window.location.hash = '#inventory';
+  await screen.findByRole('button', { name: 'Add product' });
+  assert.equal(screen.queryByRole('log', { name: 'Conversation' }), null);
+  window.location.hash = '#ai-assistant';
+  const chat = await screen.findByRole('log', { name: 'Conversation' });
+  assert.ok(within(chat).getByText(/business snapshot/));
+  assert.equal((screen.getByRole('textbox', { name: 'Ask a business question' }) as HTMLTextAreaElement).value, 'Which product should I reorder?');
+});
+
 test('assistant inherits the reporting period and archives conversations', () => {
   render(
     <Assistant
